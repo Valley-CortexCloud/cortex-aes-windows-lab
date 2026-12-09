@@ -60,6 +60,68 @@ conversation — it leans on the broader Cortex content pipeline rather than a s
 ./02-install-service.ps1 -CustomerId "<id>" -CustomerSlug "<slug>" -IntervalMinutes 5
 ```
 
+## Network integration: PAC proxy + package registry
+
+The methods above cover **discovery and remediation** on the endpoint. These scripts
+add the **network** side: install-time traffic goes through Koi's gateway so Koi can
+inspect it and block it inline.
+
+| Script | Routes | How | Trust |
+|---|---|---|---|
+| `04-pac-proxy.ps1` (admin) | Extension marketplaces (VS Code, Open VSX, Cursor, Chrome Web Store) | PAC file sends those domains to `<sub>.gateway.koi.security:8090-8100`; everything else stays DIRECT | **Koi Root CA** imported into `LocalMachine\Root` |
+| `05-registry-config.ps1` (logged-on user) | npm + pip | Points `npm config registry` / `pip global.index-url` at `koi-npmjs-<sub>` / `koi-pypi-<sub>` | None needed (publicly trusted certificate) |
+| `06-validate-routing.ps1` | — | Runs PASS/FAIL checks proving traffic goes through Koi, plus an allowed and a blocked npm install | — |
+
+**There is no proxy server to build.** Koi's gateway *is* the proxy. The EC2 box
+reaches it directly; the security group already allows the egress.
+
+**PAC files don't cover npm or pip.** Those CLIs ignore PAC files, which is why
+the registry config (05) is a separate step. Running `06` between steps 04 and 05
+shows this gap.
+
+### Before you start (AES portal)
+
+1. **Settings → Advanced Settings → Network integration (Proxy)** = **Self deployed**
+   (the lab script deploys the PAC file, not the Koi script package).
+2. **Network Integration** page: copy the **PAC file URL** and download the **Koi Root
+   CA** to `koi\artifacts\koi-root-ca.crt` (gitignored).
+3. Note your **customer subdomain** (in the `koi-npmjs-<sub>` registry URL).
+4. Create a policy that **blocks one harmless npm package** (e.g. `left-pad`) so the
+   block demo gives the same result every time.
+5. Optionally block one **VS Code extension** too, for the extension-block test.
+
+### Demo flow
+
+```powershell
+# 0. Baseline - nothing routed yet (most checks FAIL; that's the "before" picture)
+./06-validate-routing.ps1
+
+# 1. Proxy: Koi Root CA + PAC. Then FULLY restart VS Code / browsers.
+./04-pac-proxy.ps1 -PacUrl "https://assets.koi.security/pac/<id>.pac"
+
+# 2. Show the gap: marketplace checks PASS, npm checks FAIL (PAC doesn't cover npm)
+./06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage left-pad
+
+# 3. Registry: point npm + pip at Koi
+./05-registry-config.ps1 -Subdomain "<customer_subdomain>"
+
+# 4. Everything green: allowed package resolves from Koi, blocked package refused
+./06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage left-pad
+```
+
+Then do the browser and VS Code UI checks in test cases 15–18 of
+[`../use-cases/test-plan.md`](../use-cases/test-plan.md).
+
+### Roll back
+
+```powershell
+./05-registry-config.ps1 -Remove   # npm/pip back to public registries
+./04-pac-proxy.ps1 -Remove         # restore previous PAC + remove Koi Root CA
+```
+
+> The PAC setting is **per user** (HKCU, same as the Settings → Proxy UI). Run `04`
+> as the user you RDP in as. A second lab user needs `04` and `05` run as them too.
+
 ## Updating (managed vs manual)
 
 - **Managed/Automatic** — a lightweight wrapper fetches the latest signed script

@@ -48,8 +48,9 @@ It does three things:
 ```
 terraform/      AWS Windows VM, SG (RDP from your IP), SSM, password output
 provisioning/   PowerShell "light-up" payload + ground-truth inventory generator
-koi/            Deploy scripts for all 3 methods + uninstall; artifacts/ is where
-                YOU drop Koi.msi / mdm.ps1 (gitignored)
+koi/            Deploy scripts for all 3 methods + uninstall, plus PAC proxy /
+                npm+pip registry routing + validation (04-06); artifacts/ is where
+                YOU drop Koi.msi / mdm.ps1 / koi-root-ca.crt (gitignored)
 use-cases/      POV test matrix + scorecard
 .github/        GitHub Actions workflow for push-button deploy/destroy
 docs/           Windows 11 notes + CI/CD setup
@@ -129,6 +130,17 @@ cd koi
 ./03-scheduled-task.ps1 -IntervalMinutes 15                            # simulate MDM cadence
 ./02-install-service.ps1 -CustomerId "<id>" -CustomerSlug "<slug>" -IntervalMinutes 5  # prod-like
 ```
+
+**Network integration (optional):** route marketplace traffic (PAC + Koi Root CA)
+and npm/pip (registry config) through Koi's gateway, then validate:
+
+```powershell
+./04-pac-proxy.ps1 -PacUrl "<pac-url>"            # then restart VS Code / browsers
+./05-registry-config.ps1 -Subdomain "<sub>"
+./06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage left-pad
+```
+
+See [`koi/README.md` → Network integration](koi/README.md#network-integration-pac-proxy--package-registry).
 
 ### 4. Validate
 

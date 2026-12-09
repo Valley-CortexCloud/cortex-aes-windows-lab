@@ -111,6 +111,59 @@ Script version, Serial — cross-check Serial/Hostname against the inventory.
 
 ---
 
+## Network integration (PAC proxy + package registry)
+
+Setup, portal prerequisites and the run order are in
+[`koi/README.md` → Network integration](../koi/README.md#network-integration-pac-proxy--package-registry).
+`koi/06-validate-routing.ps1` prints a PASS/FAIL table; its check numbers are given
+in brackets below.
+
+## 15. 🟢 Marketplace traffic flows through the Koi proxy
+**Objective:** Show that the PAC file sends marketplace traffic, and only marketplace traffic, to Koi, and that Koi intercepts it.
+**Steps:** Run `04-pac-proxy.ps1`, fully restart browsers/VS Code, run
+`06-validate-routing.ps1`. In Edge/Chrome open `https://marketplace.visualstudio.com/koi`
+and click the padlock → certificate. Then open any non-marketplace site and check its certificate too.
+**Pass:**
+- The PAC sends marketplace.visualstudio.com to the Koi gateway, and the system proxy agrees [3, 4].
+- The gateway is reachable [6].
+- The Koi Root CA is trusted [7].
+- The marketplace certificate changes from Microsoft's (direct) to one that chains to the Koi Root CA (via Koi) [8, 9].
+- The `/koi` URL shows the Koi airship page [10].
+- Non-marketplace sites still show their normal certificate, because they go DIRECT.
+
+## 16. 🟢 Extension install allowed and blocked through the proxy
+**Objective:** Koi enforces policy inline as the extension is installed, not afterwards.
+**Steps:** In the VS Code **Extensions** view (the UI, not `code --install-extension`), install
+an allowed extension, then try the extension your Koi policy blocks.
+**Pass:** The allowed extension installs normally. The blocked one fails to install, with a
+Koi block or error. The attempt shows up in the AES console. Note how the error looks to
+the user.
+
+## 17. 🟢 npm package flows through Koi and is blocked by policy
+**Objective:** Package installs go through Koi and policy violations are refused.
+**Steps:** Run `05-registry-config.ps1 -Subdomain <sub>`, then
+`06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage <blocked-pkg>`.
+**Pass:**
+- The npm registry points at Koi [11].
+- The allowed package installs, and `package-lock.json` shows it came from `koi-npmjs-<sub>.gateway.koi.security` [13].
+- The blocked package fails to install, and the npm error shows Koi refused it [14].
+- Both events appear in the AES console.
+
+## 18. 🟡 PAC alone does not cover npm (why the registry config matters)
+**Objective:** Demonstrate the gap that 05 closes. This is a common question in POVs.
+**Steps:** With **only** 04 applied (before 05), run
+`06-validate-routing.ps1 -BlockedPackage <blocked-pkg>`.
+**Pass:**
+- The marketplace checks pass [3–10].
+- The PAC sends `registry.npmjs.org` DIRECT [5].
+- The npm registry check fails [11].
+- The "blocked" package **installs successfully** straight from registry.npmjs.org [14 = FAIL].
+
+That shows npm bypasses Koi until 05 is applied. Then run 05 and re-run 06: the same
+package is now refused.
+
+---
+
 ## Scorecard skeleton
 
 | # | Case | Result | Notes / numbers |
@@ -127,4 +180,9 @@ Script version, Serial — cross-check Serial/Hostname against the inventory.
 | 10 | Grouping (opt) | ⬜ | |
 | 11 | Uninstall/rollback | ⬜ | |
 | 12 | Performance | ⬜ | cpu/ram: |
-| 13 | Reporting | ⬜ | |
+| 13 | Runtime Agent Activity (AIDR) | ⬜ | |
+| 14 | Reporting | ⬜ | |
+| 15 | Marketplace via Koi proxy | ⬜ | cert issuer direct → via Koi: |
+| 16 | Extension allow/block | ⬜ | blocked ext + user-facing error: |
+| 17 | npm allow/block | ⬜ | blocked pkg + npm error: |
+| 18 | PAC alone misses npm | ⬜ | |

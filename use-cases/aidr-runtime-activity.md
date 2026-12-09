@@ -22,9 +22,12 @@ native hooks:
 | **Codex CLI** | OpenAI terminal agent | `npm i -g @openai/codex` | OpenAI API / ChatGPT plan |
 | **GitHub Copilot CLI** | Copilot in the terminal | `npm i -g @github/copilot` | Copilot plan |
 | **Kiro** | AWS agentic IDE | vendor installer | varies |
+| **OpenCode (v2)** | Open-source terminal agent, any provider | `npm i -g @opencode/cli` (**v2 only**; the old `opencode-ai` package is v1 and Koi won't capture it) | Depends on the provider you connect |
 
-The lab's `06-install-coding-agents.ps1` installs **both Gemini CLI (free) and
-Claude Code**. For no-cost demos use **Gemini CLI** — every supported agent is
+The lab's `06-install-coding-agents.ps1` installs **Gemini CLI, Claude Code,
+OpenCode v2 and Antigravity**. OpenCode is captured by a Koi-managed plugin
+(`C:\ProgramData\opencode\plugins\koi-security.ts`) rather than native hooks, and
+its sessions show the **provider** and **auth method** used. For no-cost demos use **Gemini CLI** — every supported agent is
 cloud-backed and needs *some* account, but Gemini's free tier needs only a Google
 login (no payment). You can't point a supported agent at local Ollama to avoid this.
 
