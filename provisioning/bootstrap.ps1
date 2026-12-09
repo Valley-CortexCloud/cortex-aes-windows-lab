@@ -17,7 +17,7 @@ param(
   [switch]$SkipAITools,     # skip Cursor/Windsurf/Claude Desktop/Ollama
   [switch]$SkipExtensions,  # skip VSCode + browser extensions
   [switch]$SkipMcp,         # skip MCP server configs
-  [switch]$SkipCodingAgents,# skip Claude Code CLI (needed for AIDR activity)
+  [switch]$SkipCodingAgents,# skip coding agents: Claude Code, Gemini, OpenCode, Antigravity (AIDR)
   [switch]$InventoryOnly    # only (re)generate expected-inventory.json
 )
 

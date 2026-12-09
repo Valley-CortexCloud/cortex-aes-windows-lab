@@ -7,10 +7,11 @@
 
   IMPORTANT: Claude DESKTOP (the chat app we installed in step 02) is NOT a
   coding agent and generates NO AIDR activity. The supported agents are Cursor,
-  Claude Code, Codex CLI, GitHub Copilot CLI, Kiro, and Antigravity.
+  Claude Code, Codex CLI, GitHub Copilot CLI, Kiro, Antigravity, and OpenCode (v2).
 
-  This step installs the Claude Code CLI (Koi already deploys its enforcement
-  hooks), so you can generate real agent sessions. See
+  This step installs Claude Code CLI, Gemini CLI, OpenCode v2 and Antigravity, so
+  you can generate real agent sessions. Koi already deploys its enforcement hooks
+  (for OpenCode, a plugin). See
   use-cases/aidr-runtime-activity.md for how to produce a session.
 #>
 $ErrorActionPreference = "Continue"
@@ -70,6 +71,41 @@ if (Get-Command gemini -ErrorAction SilentlyContinue) {
   Write-Warning "Gemini CLI not on PATH yet - open a NEW shell and check 'gemini --version'."
 }
 
+# --- OpenCode v2 (AIDR via a Koi-managed plugin, not native hooks) ---------------
+# Koi supports OpenCode v2 ONLY: v2 is a new implementation and does not load v1
+# plugins. v2 is the npm package @opencode/cli. The old v1 package (opencode-ai)
+# installs the same `opencode` command, so remove it first if it is present.
+# Koi drops its plugin at C:\ProgramData\opencode\plugins\koi-security.ts and
+# registers it in C:\ProgramData\opencode\opencode.jsonc on its next run.
+function Get-OpenCodeMajor {
+  if (-not (Get-Command opencode -ErrorAction SilentlyContinue)) { return 0 }
+  $v = (cmd /c "opencode --version 2>&1" | Select-Object -First 1)
+  if ("$v" -match "(\d+)\.\d+") { return [int]$Matches[1] } else { return -1 }
+}
+$ocMajor = Get-OpenCodeMajor
+if ($ocMajor -ge 2) {
+  Write-Host "OpenCode v2 already installed - skipping." -ForegroundColor DarkGray
+} else {
+  if ($ocMajor -ne 0) {
+    Write-Host "Found OpenCode v1 - removing it (Koi only supports v2) ..." -ForegroundColor Yellow
+    cmd /c "npm uninstall -g opencode-ai 2>&1" | ForEach-Object { Write-Host "  $_" }
+  }
+  Write-Host "Installing OpenCode v2 (npm -g @opencode/cli) ..." -ForegroundColor Yellow
+  # postinstall selects the native binary for this platform, so allow its scripts.
+  $ocOut = cmd /c "npm install -g --allow-scripts=@opencode/cli @opencode/cli 2>&1"
+  $ocOut | ForEach-Object { Write-Host "  $_" }
+  $env:Path = [System.Environment]::GetEnvironmentVariable("Path","Machine") + ";" +
+              [System.Environment]::GetEnvironmentVariable("Path","User")
+}
+$ocMajor = Get-OpenCodeMajor
+if ($ocMajor -ge 2) {
+  Write-Host ("OpenCode: " + ((cmd /c "opencode --version 2>&1") -join ' ')) -ForegroundColor Green
+} elseif ($ocMajor -eq 0) {
+  Write-Warning "OpenCode not on PATH yet - open a NEW shell and check 'opencode --version' (must be 2.x)."
+} else {
+  Write-Warning "'opencode --version' is not 2.x - Koi will not capture it. Check 'where.exe opencode' for a leftover v1 binary."
+}
+
 # --- Antigravity (FREE agentic IDE - the ONLY free agent that reports to Koi) ---
 # NOTE: install is automated via winget, but the Google-account SIGN-IN is manual
 # and interactive (and required - an API-key session silently disables Koi hooks).
@@ -101,6 +137,12 @@ Claude Desktop chats do NOT count. Generate a session with whichever you have cr
     1. Install from https://antigravity.google   (do NOT set GEMINI_API_KEY/modeProvider)
     2. Sign in with a Google account (free)
     3. Ask it to read/edit a file -> hooks dispatch -> Koi records the session
+
+  OpenCode v2 -> works with any provider OpenCode supports; Koi records the
+  provider and auth method (API key, OAuth, env, external) on each session:
+    opencode                                        # sign in to a provider, then
+    > create a file koi-oc-test.txt with hello      # ask it to do a tool action
+  Verify the Koi plugin: C:\ProgramData\opencode\plugins\koi-security.ts
 
   Paid path -> Claude Code (needs Anthropic creds). Deliver managed settings
   file-based; do NOT also set Claude Code settings in the claude.ai admin console,

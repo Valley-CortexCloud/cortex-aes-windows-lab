@@ -77,6 +77,7 @@ $inv = [ordered]@{
     claude_desktop = (Test-Path "$env:LOCALAPPDATA\AnthropicClaude") -or (Test-Path "$env:APPDATA\Claude")
     # Coding agents (these - NOT Claude Desktop - are what populate Koi AIDR)
     claude_code    = [bool](Get-Command claude -ErrorAction SilentlyContinue)
+    opencode       = [bool](Get-Command opencode -ErrorAction SilentlyContinue)
   }
 }
 
