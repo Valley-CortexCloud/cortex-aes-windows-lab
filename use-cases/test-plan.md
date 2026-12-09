@@ -16,7 +16,7 @@ Legend: 🟢 core / must-pass · 🟡 differentiator · 🔵 nice-to-have
 open the endpoint in the AES console.
 **Pass:** Every item in `expected-inventory.json` appears — VS Code extensions,
 browser extensions (Chrome + Edge), MCP servers (filesystem/memory/github/sequential-thinking),
-and AI tools (Cursor, Windsurf, Claude Desktop, Ollama). Note any misses.
+and AI tools (Cursor, Windsurf, Ollama) and coding agents (Claude Code, Gemini CLI, OpenCode). Note any misses.
 
 ## 2. 🟢 Version accuracy
 **Objective:** Are reported versions correct (for CVE/compliance tracking)?
@@ -27,8 +27,8 @@ version on the next run.
 
 ## 3. 🟡 MCP server detection
 **Objective:** This is the headline agentic capability — validate it hard.
-**Steps:** Confirm all three MCP config locations are detected (Claude Desktop,
-Cursor, VS Code workspace). Add a 4th MCP server by hand to one config, re-run.
+**Steps:** Confirm both MCP config locations are detected (Cursor, VS Code
+workspace). Add a 5th MCP server by hand to one config, re-run.
 **Pass:** New server shows up; AES distinguishes servers per host app and shows the
 command/args or a risk note.
 

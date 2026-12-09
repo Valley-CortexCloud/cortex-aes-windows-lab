@@ -30,7 +30,7 @@ It does three things:
       │   │  EC2 Windows (Server 2022 default | Win11 opt-in)      │   │
       │   │                                                        │   │
       │   │   provisioning/  ──► VS Code, Cursor, Windsurf,        │   │
-      │   │                      Claude Desktop, Ollama,           │   │
+      │   │                      Ollama, coding agents,            │   │
       │   │                      IDE + browser extensions,         │   │
       │   │                      MCP server configs                │   │
       │   │                         │                              │   │

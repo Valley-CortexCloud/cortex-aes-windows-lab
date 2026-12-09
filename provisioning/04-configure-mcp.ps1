@@ -3,7 +3,6 @@
   Cortex AES explicitly detects MCP servers. The highest-signal artifact is the
   MCP config file for each host app. We write real configs pointing at published
   @modelcontextprotocol servers (run via npx) for:
-    - Claude Desktop : %APPDATA%\Claude\claude_desktop_config.json
     - Cursor         : %USERPROFILE%\.cursor\mcp.json
     - VS Code        : a sample workspace .vscode\mcp.json
   We also create a local folder a filesystem MCP server would expose, and
@@ -34,9 +33,6 @@ function Write-Json($path, $obj) {
 }
 
 Write-Host "Writing MCP configs ..." -ForegroundColor Yellow
-
-# Claude Desktop
-Write-Json "$env:APPDATA\Claude\claude_desktop_config.json" @{ mcpServers = $servers }
 
 # Cursor
 Write-Json "$env:USERPROFILE\.cursor\mcp.json" @{ mcpServers = $servers }

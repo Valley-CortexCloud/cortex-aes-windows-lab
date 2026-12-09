@@ -14,7 +14,7 @@
 [CmdletBinding()]
 param(
   [switch]$SkipBase,        # skip base app installs (choco apps)
-  [switch]$SkipAITools,     # skip Cursor/Windsurf/Claude Desktop/Ollama
+  [switch]$SkipAITools,     # skip Cursor/Windsurf/Ollama
   [switch]$SkipExtensions,  # skip VSCode + browser extensions
   [switch]$SkipMcp,         # skip MCP server configs
   [switch]$SkipCodingAgents,# skip coding agents: Claude Code, Gemini, OpenCode, Antigravity (AIDR)

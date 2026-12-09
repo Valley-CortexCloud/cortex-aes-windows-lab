@@ -5,11 +5,13 @@
     - Ollama          : local model runtime (via Chocolatey - reliable)
     - Cursor          : AI-native VS Code fork
     - Windsurf        : AI-native IDE (Codeium)
-    - Claude Desktop  : hosts MCP servers via claude_desktop_config.json
+
+  Claude Desktop was removed: its installer is slow and kept timing out, and it
+  generates no AIDR activity anyway (not a coding agent). MCP hosts are covered by
+  Cursor and VS Code (step 04).
 
   DESIGN: every install here is BEST-EFFORT and BOUNDED. GUI installers get a
-  hard timeout so a slow/hanging one can never stall the bootstrap (that was the
-  original bug - Claude Desktop's launcher never exits under -Wait). Order of
+  hard timeout so a slow/hanging one can never stall the bootstrap. Order of
   preference per tool: winget (if present) -> validated direct download -> skip.
 
   Even if a GUI app is skipped, step 04 still writes its MCP config file, so Koi
@@ -25,7 +27,6 @@ $haveWinget = [bool](Get-Command winget -ErrorAction SilentlyContinue)
 # (Chocolatey self-skips; the winget/direct paths below need this guard.)
 function Test-Cursor   { [bool](Get-Command cursor -ErrorAction SilentlyContinue) -or (Test-Path "$env:LOCALAPPDATA\Programs\cursor\Cursor.exe") }
 function Test-Windsurf { (Test-Path "$env:LOCALAPPDATA\Programs\Windsurf\Windsurf.exe") -or (Test-Path "$env:LOCALAPPDATA\Programs\windsurf\Windsurf.exe") }
-function Test-Claude   { (Test-Path "$env:LOCALAPPDATA\AnthropicClaude") -or (Test-Path "$env:LOCALAPPDATA\Programs\claude\Claude.exe") }
 function Test-Ollama   { [bool](Get-Command ollama -ErrorAction SilentlyContinue) }
 
 function Save-Url($url, $out) {
@@ -106,26 +107,6 @@ if (Test-Windsurf) {
   Write-Host "Installing Windsurf (AI IDE) ..." -ForegroundColor Yellow
   if (-not (Try-Winget "Codeium.Windsurf")) {
     Write-Warning "Windsurf skipped - no winget package found and direct URLs are unstable. Install manually if desired (non-fatal for the lab)."
-  }
-}
-
-# --- Claude Desktop (Squirrel installer: silent by default, then launches app) ---
-if (Test-Claude) {
-  Write-Host "Claude Desktop already installed - skipping." -ForegroundColor DarkGray
-} else {
-  Write-Host "Installing Claude Desktop ..." -ForegroundColor Yellow
-  if (-not (Try-Winget "Anthropic.ClaudeForDesktop")) {
-    $cd = "$dl\ClaudeSetup.exe"
-    if (Save-Url "https://storage.googleapis.com/osprey-downloads-c02f6a0d-347c-492b-a752-3e0651722e97/nest-win-x64/Claude-Setup-x64.exe" $cd) {
-      # No -Wait: this is a Squirrel installer that launches the app and does not
-      # exit cleanly. Bounded wait handles it.
-      Invoke-Installer $cd @() 120
-      # The installer auto-launches Claude; close the window so the lab box stays tidy.
-      Start-Sleep -Seconds 5
-      Get-Process "claude" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
-    } else {
-      Write-Warning "Claude Desktop skipped (its MCP config is still written in step 04)."
-    }
   }
 }
 

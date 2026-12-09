@@ -5,7 +5,7 @@
   agent's NATIVE HOOKS - every shell command, file access, and MCP tool call,
   correlated into the session that produced it.
 
-  IMPORTANT: Claude DESKTOP (the chat app we installed in step 02) is NOT a
+  IMPORTANT: Claude DESKTOP (the chat app - not installed by this lab) is NOT a
   coding agent and generates NO AIDR activity. The supported agents are Cursor,
   Claude Code, Codex CLI, GitHub Copilot CLI, Kiro, Antigravity, and OpenCode (v2).
 

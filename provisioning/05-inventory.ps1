@@ -65,7 +65,6 @@ $inv = [ordered]@{
   edge_forcelist_ids          = @(Get-ForceList "HKLM:\SOFTWARE\Policies\Microsoft\Edge\ExtensionInstallForcelist")
 
   mcp_configs = @(
-    (Get-McpServers "$env:APPDATA\Claude\claude_desktop_config.json"),
     (Get-McpServers "$env:USERPROFILE\.cursor\mcp.json"),
     (Get-McpServers "C:\koi-lab-workspace\.vscode\mcp.json")
   ) | Where-Object { $_ -ne $null }
@@ -74,8 +73,7 @@ $inv = [ordered]@{
     ollama         = [bool](Get-Command ollama -ErrorAction SilentlyContinue)
     cursor         = (Test-Path "$env:LOCALAPPDATA\Programs\cursor\Cursor.exe") -or [bool](Get-Command cursor -ErrorAction SilentlyContinue)
     windsurf       = (Test-Path "$env:LOCALAPPDATA\Programs\Windsurf\Windsurf.exe")
-    claude_desktop = (Test-Path "$env:LOCALAPPDATA\AnthropicClaude") -or (Test-Path "$env:APPDATA\Claude")
-    # Coding agents (these - NOT Claude Desktop - are what populate Koi AIDR)
+    # Coding agents (these are what populate Koi AIDR)
     claude_code    = [bool](Get-Command claude -ErrorAction SilentlyContinue)
     opencode       = [bool](Get-Command opencode -ErrorAction SilentlyContinue)
   }

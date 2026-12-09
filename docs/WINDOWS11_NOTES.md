@@ -18,7 +18,7 @@ with **BYOL** (bring-your-own-license) media. That means:
 
 For **Koi / Cortex AES discovery**, Server 2022 and Windows 11 are effectively identical:
 
-- Same user-profile paths (`C:\Users\<u>\.vscode`, `%APPDATA%\Claude`, `%LOCALAPPDATA%\...\Extensions`)
+- Same user-profile paths (`C:\Users\<u>\.vscode`, `%LOCALAPPDATA%\...\Extensions`)
 - Same browser/IDE/MCP/AI-tool enumeration
 - Same PowerShell wrapper + WinPython execution model
 - Same registry remediation paths
