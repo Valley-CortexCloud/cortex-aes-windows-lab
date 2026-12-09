@@ -125,7 +125,28 @@ resource "aws_iam_instance_profile" "ssm" {
   role        = aws_iam_role.ssm.name
 }
 
-# Pick the first default-VPC subnet to launch into
+# 1. Dynamically find all AZs in the current region that support your instance_type
+data "aws_ec2_instance_type_offerings" "supported" {
+  filter {
+    name   = "instance-type"
+    values = [var.instance_type]
+  }
+  location_type = "availability-zone"
+}
+
+# 2. Filter default subnets to ONLY those supported AZs
+data "aws_subnets" "default" {
+  filter {
+    name   = "vpc-id"
+    values = [data.aws_vpc.default.id]
+  }
+  filter {
+    name   = "availability-zone"
+    values = data.aws_ec2_instance_type_offerings.supported.locations
+  }
+}
+
+# 3. Pick the first valid subnet (used by both aws_instance.lab and aws_ec2_host.win11)
 data "aws_subnet" "selected" {
   id = tolist(data.aws_subnets.default.ids)[0]
 }
