@@ -258,10 +258,13 @@ function Invoke-NpmInstall([string]$Pkg) {
   $code = $LASTEXITCODE
   $resolved = $null
   if (Test-Path "package-lock.json") {
-    $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json
+    # Regex, not ConvertFrom-Json: lockfile v3 has a "" key under "packages",
+    # which Windows PowerShell 5.1's ConvertFrom-Json cannot parse.
+    $lockText = Get-Content package-lock.json -Raw
     $name = ($Pkg -replace "(?<=.)@.*$", "")
-    $entry = $lock.packages.PSObject.Properties["node_modules/$name"]
-    if ($entry) { $resolved = $entry.Value.resolved }
+    $pattern = '"node_modules/' + [regex]::Escape($name) + '"\s*:\s*\{[^{}]*?"resolved"\s*:\s*"([^"]+)"'
+    $m = [regex]::Match($lockText, $pattern)
+    if ($m.Success) { $resolved = $m.Groups[1].Value }
   }
   Pop-Location
   Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
@@ -282,7 +285,8 @@ if ($BlockedPackage -and $hasNpm) {
   $errLines = ($b.Output -split "`n" | Where-Object { $_ -match "ERR" } | Select-Object -First 4) -join " | "
   if ($b.ExitCode -ne 0 -and $npmReg -match "koi") { Add-Result "14" "npm install $BlockedPackage refused by Koi" "PASS" $errLines }
   elseif ($b.ExitCode -ne 0) { Add-Result "14" "npm install $BlockedPackage refused by Koi" "WARN" "Install failed, but npm is not pointed at Koi, so Koi did not block it: $errLines" }
-  else { Add-Result "14" "npm install $BlockedPackage refused by Koi" "FAIL" "Installed successfully from $($b.Resolved) - check the Koi policy and the npm registry" }
+  elseif ($b.Resolved -match "koi") { Add-Result "14" "npm install $BlockedPackage refused by Koi" "FAIL" "Koi SERVED it ($($b.Resolved)) - routing works, but the policy did not block. Check action = Block, scope includes npm, and give it a few minutes to sync." }
+  else { Add-Result "14" "npm install $BlockedPackage refused by Koi" "FAIL" "Installed from $($b.Resolved) - not via Koi; check the npm registry config" }
 } elseif ($BlockedPackage) { Add-Result "14" "npm blocked package" "SKIP" "npm not installed" }
 
 # =================================================================================
