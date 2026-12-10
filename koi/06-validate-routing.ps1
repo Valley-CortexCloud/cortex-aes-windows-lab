@@ -24,11 +24,15 @@
      11. npm registry points at Koi
      12. pip index-url points at Koi
      13. -AllowedPackage installs, and npm's own request log shows it came from Koi
-     14. -BlockedPackage is refused by Koi
+     14. -BlockedPackage is refused by Koi (npm 403 "blocked by organizational policy")
+     15. -AllowedPipPackage installs from the Koi index
+     16. -BlockedPipPackage is refused by Koi (pip: "from versions: none")
 
   USAGE
     ./06-validate-routing.ps1
     ./06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage left-pad
+    ./06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage lodash `
+                              -AllowedPipPackage six -BlockedPipPackage wheel
 #>
 [CmdletBinding()]
 param(
@@ -36,7 +40,9 @@ param(
   [string]$RootCaPath     = "",
   [string]$MarketplaceUrl = "https://marketplace.visualstudio.com/koi",
   [string]$AllowedPackage = "",
-  [string]$BlockedPackage = ""
+  [string]$BlockedPackage = "",
+  [string]$AllowedPipPackage = "",
+  [string]$BlockedPipPackage = ""
 )
 
 $ErrorActionPreference = "Continue"
@@ -238,7 +244,8 @@ $hasNpm = [bool](Get-Command npm -ErrorAction SilentlyContinue)
 $npmReg = $null
 if ($hasNpm) {
   $npmReg = (cmd /c "npm config get registry 2>&1" | Select-Object -Last 1).Trim()
-  if ($npmReg -match "koi") { Add-Result "11" "npm registry -> Koi" "PASS" $npmReg }
+  if ($npmReg -match "koi-npmjs-") { Add-Result "11" "npm registry -> Koi" "WARN" "$npmReg - generic host: traffic is logged but block policies did NOT apply in the lab. Re-run 05 (reads the tenant _custom_registry URL from the Koi agent)." }
+  elseif ($npmReg -match "koi") { Add-Result "11" "npm registry -> Koi" "PASS" $npmReg }
   else { Add-Result "11" "npm registry -> Koi" "FAIL" "$npmReg - npm BYPASSES Koi, even with the PAC active. Run 05-registry-config.ps1." }
 } else { Add-Result "11" "npm registry -> Koi" "SKIP" "npm not installed" }
 
@@ -271,8 +278,11 @@ function Invoke-NpmInstall([string]$Pkg) {
   $pkgFetch = $fetches | Where-Object { $_.Url -match ("/" + [regex]::Escape($name.Replace("/", "%2f")) + "$") -or $_.Url -match ("/" + [regex]::Escape($name) + "$") } | Select-Object -First 1
   if (-not $pkgFetch) { $pkgFetch = $fetches | Where-Object { $_.Url -match [regex]::Escape(($name -split "/")[-1]) } | Select-Object -First 1 }
   $errLines = (($out | Where-Object { "$_" -match "ERR" } | Select-Object -First 4) -join " | ")
+  $policy = $null
+  foreach ($line in $out) { if ("$line" -match "POLICY:\s*(.+)$") { $policy = $Matches[1].Trim(); break } }
   [pscustomobject]@{
-    ExitCode = $code; ErrLines = $errLines
+    ExitCode = $code; ErrLines = $errLines; Policy = $policy
+    KoiBlock = [bool](($out -join "`n") -match "blocked by organizational policy")
     Url = $(if ($pkgFetch) { $pkgFetch.Url } else { "" })
     Status = $(if ($pkgFetch) { $pkgFetch.Status } else { $null })
     ViaKoi = [bool]($pkgFetch -and $pkgFetch.Url -match "koi")
@@ -292,11 +302,51 @@ if ($BlockedPackage -and $hasNpm) {
   Write-Host "`n  npm install $BlockedPackage (expect: BLOCKED by Koi policy) ..." -ForegroundColor DarkGray
   $b = Invoke-NpmInstall $BlockedPackage
   $t = "npm install $BlockedPackage refused by Koi"
-  if ($b.ExitCode -ne 0 -and $b.ViaKoi) { Add-Result "14" $t "PASS" "GET $($b.Status) $($b.Url) | $($b.ErrLines)" }
+  if ($b.ExitCode -ne 0 -and $b.ViaKoi -and $b.KoiBlock) { Add-Result "14" $t "PASS" "GET $($b.Status) - Koi: 'Installation blocked by organizational policy' (policy: $($b.Policy))" }
+  elseif ($b.ExitCode -ne 0 -and $b.ViaKoi) { Add-Result "14" $t "PASS" "GET $($b.Status) $($b.Url) | $($b.ErrLines)" }
   elseif ($b.ExitCode -ne 0)            { Add-Result "14" $t "WARN" "Install failed, but not via Koi ($($b.Url)), so Koi did not block it: $($b.ErrLines)" }
-  elseif ($b.ViaKoi)                    { Add-Result "14" $t "FAIL" "Koi SERVED it (GET $($b.Status) $($b.Url)) - routing works, the policy did not block. Check the policy in the AES console." }
+  elseif ($b.ViaKoi -and $b.Url -match "koi-npmjs-") { Add-Result "14" $t "FAIL" "Koi SERVED it via the generic host ($($b.Url)), which does not enforce policy. Re-run 05 to switch to the tenant _custom_registry URL." }
+  elseif ($b.ViaKoi)                    { Add-Result "14" $t "FAIL" "Koi SERVED it (GET $($b.Status) $($b.Url)) - routing works, the policy did not block. Check: item type = Code packages, action = Block, scope = all endpoints (or use the global block list)." }
   else                                  { Add-Result "14" $t "FAIL" "Installed from $($b.Url) - not via Koi; check the npm registry config" }
 } elseif ($BlockedPackage) { Add-Result "14" "npm blocked package" "SKIP" "npm not installed" }
+
+function Invoke-PipInstall([string]$Pkg) {
+  # Throwaway target folder and no cache, so the Koi index is always consulted.
+  $dir = Join-Path $env:TEMP ("koi-pip-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
+  $out = cmd /c "python -m pip install --no-cache-dir --disable-pip-version-check --target `"$dir`" $Pkg 2>&1"
+  $code = $LASTEXITCODE
+  Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
+  $index = ""
+  foreach ($line in $out) { if ("$line" -match "Looking in indexes:\s*(\S+)") { $index = $Matches[1]; break } }
+  $text = $out -join "`n"
+  [pscustomobject]@{
+    ExitCode = $code; Index = $index; ViaKoi = [bool]($index -match "koi")
+    # Koi blocks PyPI packages by hiding them from the index, so pip sees no versions.
+    Hidden   = [bool]($text -match "from versions: none|No matching distribution|403")
+    ErrLines = (($out | Where-Object { "$_" -match "ERROR" } | Select-Object -First 2) -join " | ")
+  }
+}
+
+$hasPy = [bool](Get-Command python -ErrorAction SilentlyContinue)
+if ($AllowedPipPackage -and $hasPy) {
+  Write-Host "`n  pip install $AllowedPipPackage (expect: allowed) ..." -ForegroundColor DarkGray
+  $pa = Invoke-PipInstall $AllowedPipPackage
+  $t = "pip install $AllowedPipPackage (allowed) via Koi"
+  if ($pa.ExitCode -eq 0 -and $pa.ViaKoi) { Add-Result "15" $t "PASS" "index: $($pa.Index)" }
+  elseif ($pa.ExitCode -eq 0)             { Add-Result "15" $t "FAIL" "Installed, but the index was $($pa.Index) - not Koi" }
+  else                                    { Add-Result "15" $t "FAIL" "Install failed (exit $($pa.ExitCode)): $($pa.ErrLines)" }
+} elseif ($AllowedPipPackage) { Add-Result "15" "pip allowed package" "SKIP" "python not installed" }
+
+if ($BlockedPipPackage -and $hasPy) {
+  Write-Host "`n  pip install $BlockedPipPackage (expect: BLOCKED by Koi policy) ..." -ForegroundColor DarkGray
+  $pb = Invoke-PipInstall $BlockedPipPackage
+  $t = "pip install $BlockedPipPackage refused by Koi"
+  if ($pb.ExitCode -ne 0 -and $pb.ViaKoi -and $pb.Hidden) { Add-Result "16" $t "PASS" "Koi index returned no versions: $($pb.ErrLines)" }
+  elseif ($pb.ExitCode -ne 0 -and $pb.ViaKoi) { Add-Result "16" $t "WARN" "Failed via Koi, but not with the expected 'no versions' error: $($pb.ErrLines)" }
+  elseif ($pb.ExitCode -ne 0)                 { Add-Result "16" $t "WARN" "Failed, but the index was $($pb.Index) - not Koi: $($pb.ErrLines)" }
+  elseif ($pb.ViaKoi)                         { Add-Result "16" $t "FAIL" "Koi SERVED it ($($pb.Index)) - check the policy (item type = Code packages, action = Block) or the global block list" }
+  else                                        { Add-Result "16" $t "FAIL" "Installed from $($pb.Index) - not via Koi; run 05-registry-config.ps1" }
+} elseif ($BlockedPipPackage) { Add-Result "16" "pip blocked package" "SKIP" "python not installed" }
 
 # =================================================================================
 Write-Host ""

@@ -8,6 +8,11 @@
     - Place the MSI you were provided at koi\artifacts\Koi.msi.
     - Have your CUSTOMERID and CUSTOMERSLUG from the AES portal.
 
+  NOTE: the "Persistent Koi script package" MSI from the portal is the Cortex XDR
+  agent, not KoiService. It has no INTERVAL property (the cadence is set on the
+  Cortex side), so -IntervalMinutes does not apply to it. You can just install that
+  MSI directly. See koi/README.md.
+
   Ref: docs/koi-windows-agent.md
 #>
 [CmdletBinding()]

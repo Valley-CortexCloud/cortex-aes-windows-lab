@@ -139,20 +139,30 @@ an allowed extension, then try the extension your Koi policy blocks.
 Koi block or error. The attempt shows up in the AES console. Note how the error looks to
 the user.
 
-## 17. 🟢 npm package flows through Koi and is blocked by policy
+## 17. 🟢 npm and PyPI packages flow through Koi and are blocked by policy
 **Objective:** Package installs go through Koi and policy violations are refused.
-**Steps:** Run `05-registry-config.ps1 -Subdomain <sub>`, then
-`06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage <blocked-pkg>`.
+**Setup:** Block one harmless npm package (e.g. `lodash`) and one PyPI package (e.g.
+`wheel`), either in the **global block list** or in a policy with **Item type = Code
+packages**, **Action = Block** and no group scope.
+**Steps:** Run `05-registry-config.ps1` (reads the tenant URLs from the Koi agent), then
+`06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage lodash -AllowedPipPackage six -BlockedPipPackage wheel`.
 **Pass:**
-- The npm registry points at Koi [11].
-- The allowed package installs, and npm's request log shows it was fetched from `koi-npmjs-<sub>.gateway.koi.security` [13]. (Don't use `package-lock.json` for this: it keeps the upstream registry.npmjs.org URL even when the download went through Koi.)
-- The blocked package fails to install, and the npm error shows Koi refused it [14].
-- Both events appear in the AES console.
+- The npm registry is the tenant URL `<sub>.gateway.koi.security/_custom_registry/npm/<id>/` [11].
+  The generic `koi-npmjs-<sub>` host does **not** enforce policy (check 11 warns).
+- The allowed packages install, and npm's request log shows they were fetched from Koi [13, 15].
+- npm gets `E403 ... Installation blocked by organizational policy` with the policy name and a request-approval link [14].
+- pip reports `from versions: none`, because Koi hides blocked packages from the index [16].
+- The Koi log shows those requests as **Blocked**, with Name and Item ID filled in.
+
+**Note:** blocking is install-time only. Packages already on the endpoint are **not**
+removed, even if the policy's impact check lists the endpoint. Removal is the separate
+Code package remediation (preview) feature: critical-risk packages only, triggered by
+hand from Remediations.
 
 ## 18. 🟡 PAC alone does not cover npm (why the registry config matters)
 **Objective:** Demonstrate the gap that 05 closes. This is a common question in POVs.
 **Steps:** With **only** 04 applied (before 05), run
-`06-validate-routing.ps1 -BlockedPackage <blocked-pkg>`.
+`06-validate-routing.ps1 -BlockedPackage lodash`.
 **Pass:**
 - The marketplace checks pass [3–10].
 - The PAC sends `registry.npmjs.org` DIRECT [5].
@@ -184,5 +194,5 @@ package is now refused.
 | 14 | Reporting | ⬜ | |
 | 15 | Marketplace via Koi proxy | ⬜ | cert issuer direct → via Koi: |
 | 16 | Extension allow/block | ⬜ | blocked ext + user-facing error: |
-| 17 | npm allow/block | ⬜ | blocked pkg + npm error: |
+| 17 | npm + PyPI allow/block | ⬜ | blocked pkgs + errors: |
 | 18 | PAC alone misses npm | ⬜ | |
