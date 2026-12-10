@@ -145,7 +145,7 @@ the user.
 `06-validate-routing.ps1 -AllowedPackage is-number -BlockedPackage <blocked-pkg>`.
 **Pass:**
 - The npm registry points at Koi [11].
-- The allowed package installs, and `package-lock.json` shows it came from `koi-npmjs-<sub>.gateway.koi.security` [13].
+- The allowed package installs, and npm's request log shows it was fetched from `koi-npmjs-<sub>.gateway.koi.security` [13]. (Don't use `package-lock.json` for this: it keeps the upstream registry.npmjs.org URL even when the download went through Koi.)
 - The blocked package fails to install, and the npm error shows Koi refused it [14].
 - Both events appear in the AES console.
 

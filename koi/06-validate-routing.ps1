@@ -23,7 +23,7 @@
     Package registry
      11. npm registry points at Koi
      12. pip index-url points at Koi
-     13. -AllowedPackage installs, and package-lock.json shows it came from Koi
+     13. -AllowedPackage installs, and npm's own request log shows it came from Koi
      14. -BlockedPackage is refused by Koi
 
   USAGE
@@ -250,43 +250,52 @@ if (Get-Command python -ErrorAction SilentlyContinue) {
 
 function Invoke-NpmInstall([string]$Pkg) {
   # Fresh project + private cache, so nothing is served from an earlier install.
+  # --loglevel http prints every request npm makes ("npm http fetch GET 200 <url>").
+  # That is the real proof of where packages came from. package-lock.json is NOT:
+  # npm records the upstream registry.npmjs.org tarball URL there even when it
+  # downloaded through the Koi registry.
   $dir = Join-Path $env:TEMP ("koi-npm-" + [guid]::NewGuid().ToString("N").Substring(0, 8))
   New-Item -ItemType Directory -Path $dir | Out-Null
   Push-Location $dir
   cmd /c "npm init -y 2>&1" | Out-Null
-  $out = cmd /c "npm install $Pkg --prefer-online --no-audit --no-fund --cache `"$dir\.cache`" 2>&1"
+  $out = cmd /c "npm install $Pkg --prefer-online --no-audit --no-fund --loglevel http --cache `"$dir\.cache`" 2>&1"
   $code = $LASTEXITCODE
-  $resolved = $null
-  if (Test-Path "package-lock.json") {
-    # Regex, not ConvertFrom-Json: lockfile v3 has a "" key under "packages",
-    # which Windows PowerShell 5.1's ConvertFrom-Json cannot parse.
-    $lockText = Get-Content package-lock.json -Raw
-    $name = ($Pkg -replace "(?<=.)@.*$", "")
-    $pattern = '"node_modules/' + [regex]::Escape($name) + '"\s*:\s*\{[^{}]*?"resolved"\s*:\s*"([^"]+)"'
-    $m = [regex]::Match($lockText, $pattern)
-    if ($m.Success) { $resolved = $m.Groups[1].Value }
-  }
   Pop-Location
   Remove-Item $dir -Recurse -Force -ErrorAction SilentlyContinue
-  [pscustomobject]@{ ExitCode = $code; Output = ($out -join "`n"); Resolved = $resolved }
+
+  $name = ($Pkg -replace "(?<=.)@.*$", "")
+  $fetches = @(foreach ($line in $out) {
+    if ("$line" -match "http fetch GET (\d{3}) (\S+)") { [pscustomobject]@{ Status = [int]$Matches[1]; Url = $Matches[2] } }
+  })
+  # The package's own metadata request (".../<name>"), else any request mentioning it.
+  $pkgFetch = $fetches | Where-Object { $_.Url -match ("/" + [regex]::Escape($name.Replace("/", "%2f")) + "$") -or $_.Url -match ("/" + [regex]::Escape($name) + "$") } | Select-Object -First 1
+  if (-not $pkgFetch) { $pkgFetch = $fetches | Where-Object { $_.Url -match [regex]::Escape(($name -split "/")[-1]) } | Select-Object -First 1 }
+  $errLines = (($out | Where-Object { "$_" -match "ERR" } | Select-Object -First 4) -join " | ")
+  [pscustomobject]@{
+    ExitCode = $code; ErrLines = $errLines
+    Url = $(if ($pkgFetch) { $pkgFetch.Url } else { "" })
+    Status = $(if ($pkgFetch) { $pkgFetch.Status } else { $null })
+    ViaKoi = [bool]($pkgFetch -and $pkgFetch.Url -match "koi")
+  }
 }
 
 if ($AllowedPackage -and $hasNpm) {
   Write-Host "`n  npm install $AllowedPackage (expect: allowed) ..." -ForegroundColor DarkGray
   $a = Invoke-NpmInstall $AllowedPackage
-  if ($a.ExitCode -eq 0 -and $a.Resolved -match "koi") { Add-Result "13" "npm install $AllowedPackage (allowed) via Koi" "PASS" "resolved: $($a.Resolved)" }
-  elseif ($a.ExitCode -eq 0) { Add-Result "13" "npm install $AllowedPackage (allowed) via Koi" "FAIL" "Installed, but NOT from Koi: $($a.Resolved)" }
-  else { Add-Result "13" "npm install $AllowedPackage (allowed) via Koi" "FAIL" "Install failed (exit $($a.ExitCode)): $(($a.Output -split "`n" | Where-Object { $_ -match 'ERR' } | Select-Object -First 3) -join ' | ')" }
+  $t = "npm install $AllowedPackage (allowed) via Koi"
+  if ($a.ExitCode -eq 0 -and $a.ViaKoi) { Add-Result "13" $t "PASS" "GET $($a.Status) $($a.Url)" }
+  elseif ($a.ExitCode -eq 0)            { Add-Result "13" $t "FAIL" "Installed, but npm fetched it from $($a.Url) - not Koi" }
+  else                                  { Add-Result "13" $t "FAIL" "Install failed (exit $($a.ExitCode)) GET $($a.Status) $($a.Url): $($a.ErrLines)" }
 } elseif ($AllowedPackage) { Add-Result "13" "npm allowed package" "SKIP" "npm not installed" }
 
 if ($BlockedPackage -and $hasNpm) {
   Write-Host "`n  npm install $BlockedPackage (expect: BLOCKED by Koi policy) ..." -ForegroundColor DarkGray
   $b = Invoke-NpmInstall $BlockedPackage
-  $errLines = ($b.Output -split "`n" | Where-Object { $_ -match "ERR" } | Select-Object -First 4) -join " | "
-  if ($b.ExitCode -ne 0 -and $npmReg -match "koi") { Add-Result "14" "npm install $BlockedPackage refused by Koi" "PASS" $errLines }
-  elseif ($b.ExitCode -ne 0) { Add-Result "14" "npm install $BlockedPackage refused by Koi" "WARN" "Install failed, but npm is not pointed at Koi, so Koi did not block it: $errLines" }
-  elseif ($b.Resolved -match "koi") { Add-Result "14" "npm install $BlockedPackage refused by Koi" "FAIL" "Koi SERVED it ($($b.Resolved)) - routing works, but the policy did not block. Check action = Block, scope includes npm, and give it a few minutes to sync." }
-  else { Add-Result "14" "npm install $BlockedPackage refused by Koi" "FAIL" "Installed from $($b.Resolved) - not via Koi; check the npm registry config" }
+  $t = "npm install $BlockedPackage refused by Koi"
+  if ($b.ExitCode -ne 0 -and $b.ViaKoi) { Add-Result "14" $t "PASS" "GET $($b.Status) $($b.Url) | $($b.ErrLines)" }
+  elseif ($b.ExitCode -ne 0)            { Add-Result "14" $t "WARN" "Install failed, but not via Koi ($($b.Url)), so Koi did not block it: $($b.ErrLines)" }
+  elseif ($b.ViaKoi)                    { Add-Result "14" $t "FAIL" "Koi SERVED it (GET $($b.Status) $($b.Url)) - routing works, the policy did not block. Check the policy in the AES console." }
+  else                                  { Add-Result "14" $t "FAIL" "Installed from $($b.Url) - not via Koi; check the npm registry config" }
 } elseif ($BlockedPackage) { Add-Result "14" "npm blocked package" "SKIP" "npm not installed" }
 
 # =================================================================================
